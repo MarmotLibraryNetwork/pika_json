@@ -113,6 +113,25 @@ For `person` terms, `termJson()` adds `field_related_person_reverse`: `related_p
 
 The relation on `field_related_person` is as stored, i.e. it describes this term from the host's side. Orphaned paragraphs (no longer attached to their host) are skipped. Node (islandora_object) hosts are not included yet. The key is `null` when nothing references the term.
 
+### Reverse place, organization and event links
+
+For `person`, `event`, `geo_location` and `corporate_body` terms (`$reverseVocabularies`), `termJson()` also adds `<field>_reverse` for each field in `$reverseFields` (`field_related_place`, `field_related_organization`, `field_related_event`) that can point at the term's vocabulary (`fieldCanTarget()`). Each lists other terms whose field references this term (`findReverseFieldReferences()`):
+
+```json
+"field_related_place_reverse": {
+  "total": 800,
+  "count": 50,
+  "items": [
+    { "host": { "tid": "...", "name": "...", "vocabulary": "person" }, "relation": "local:adr", "relation_label": "Address (adr)", "linked_forward": false }
+  ]
+}
+```
+
+- At most `$reverseLimit` (50) items, sorted by host name; `total` is the full count. The key is `null` when nothing references the term.
+- `relation` / `relation_label` describe this term from the host's side; they become arrays if the host references this term more than once with different relations.
+- `linked_forward` is `true` if this term already links to the host through any of its own taxonomy reference fields or its related-person paragraph (`collectForwardTids()`).
+- None of the three fields target `person`, so person terms currently get no `<field>_reverse` keys. Node hosts are not included.
+
 ### Fields excluded from output
 
 The `$fieldsToSkip` list suppresses noisy Drupal internals (`revision_log`, `uid`, `promote`, `sticky`, `default_langcode`, `uuid`, etc.) from all serialized entities.

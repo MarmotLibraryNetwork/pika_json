@@ -44,8 +44,17 @@ class PikaJsonController extends ControllerBase implements ContainerInjectionInt
     "menu_link",
     "uuid",
     "revision_id",
-    
+
   ];
+
+  /** @param array $reverseVocabularies Vocabularies that get <field>_reverse lists */
+  private $reverseVocabularies = ['person', 'event', 'geo_location', 'corporate_body'];
+
+  /** @param array $reverseFields Term reference fields looked up in reverse */
+  private $reverseFields = ['field_related_place', 'field_related_organization', 'field_related_event'];
+
+  /** @param int $reverseLimit Maximum reverse items returned per field */
+  private $reverseLimit = 50;
 
   /**
    * Constructs a new PikaJsonController object.
@@ -512,7 +521,166 @@ class PikaJsonController extends ControllerBase implements ContainerInjectionInt
       $data['field_related_person_reverse'] = $this->findReverseRelatedPersons($taxonomy_term);
     }
 
+    if (in_array($taxonomy_term->bundle(), $this->reverseVocabularies)) {
+      $forward_tids = $this->collectForwardTids($taxonomy_term);
+      foreach ($this->reverseFields as $field_name) {
+        if ($this->fieldCanTarget($field_name, $taxonomy_term->bundle())) {
+          $data[$field_name . '_reverse'] = $this->findReverseFieldReferences($taxonomy_term, $field_name, $forward_tids);
+        }
+      }
+    }
+
     return new JsonResponse($data);
+  }
+
+  /**
+   * Checks whether a term field can reference terms in the given vocabulary.
+   *
+   * Looks at the field's target_bundles on every vocabulary that has the field.
+   * An empty target_bundles setting means any vocabulary.
+   *
+   * @param string $field_name
+   *   The taxonomy term field name, e.g. field_related_place.
+   * @param string $vocabulary
+   *   The vocabulary of the term being serialized.
+   *
+   * @return bool
+   */
+  private function fieldCanTarget(string $field_name, string $vocabulary): bool
+  {
+    $map = $this->fieldManager->getFieldMap()['taxonomy_term'][$field_name] ?? null;
+    if (!$map) {
+      return false;
+    }
+    foreach ($map['bundles'] as $bundle) {
+      $def = $this->fieldManager->getFieldDefinitions('taxonomy_term', $bundle)[$field_name] ?? null;
+      if (!$def || $def->getSetting('target_type') !== 'taxonomy_term') {
+        continue;
+      }
+      $targets = $def->getSetting('handler_settings')['target_bundles'] ?? [];
+      if (empty($targets) || in_array($vocabulary, $targets)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Collects the tids this term links to through its own taxonomy reference
+   * fields and its related_person_bundle paragraphs.
+   *
+   * Used to set linked_forward on reverse items.
+   *
+   * @param \Drupal\taxonomy\Entity\Term $term
+   *
+   * @return string[]
+   */
+  private function collectForwardTids(Term $term): array
+  {
+    $tids = [];
+    foreach ($term->getFields() as $field) {
+      $def = $field->getFieldDefinition();
+      $type = $def->getType();
+      if (($type === 'entity_reference' || $type === 'typed_relation') && $def->getSetting('target_type') === 'taxonomy_term') {
+        foreach ($field as $item) {
+          $tids[] = (string) $item->target_id;
+        }
+      }
+    }
+    if ($term->hasField('field_related_person_paragraph')) {
+      foreach ($term->get('field_related_person_paragraph')->referencedEntities() as $own) {
+        if ($own->hasField('field_related_person')) {
+          foreach ($own->get('field_related_person') as $item) {
+            $tids[] = (string) $item->target_id;
+          }
+        }
+      }
+    }
+    return array_values(array_unique($tids));
+  }
+
+  /**
+   * Finds other terms whose given field references this term.
+   *
+   * Returns at most $reverseLimit hosts, sorted by name, wrapped with the
+   * total count so Pika can show "and N more". Each item contains the host
+   * term, the relation(s) the host gave this term, and a linked_forward flag.
+   *
+   * The relation describes this term from the host's side (e.g. a person's
+   * field_related_place with relation "Address" means this place is the
+   * person's address).
+   *
+   * @param \Drupal\taxonomy\Entity\Term $term
+   *   The term being serialized.
+   * @param string $field_name
+   *   The referencing field on other terms, e.g. field_related_place.
+   * @param string[] $forward_tids
+   *   Tids this term already links to (see collectForwardTids()).
+   *
+   * @return array|null
+   *   ['total' => int, 'count' => int, 'items' => [...]], or null if nothing
+   *   references the term.
+   */
+  private function findReverseFieldReferences(Term $term, string $field_name, array $forward_tids): array|null
+  {
+    $tid = $term->id();
+    $storage = \Drupal::entityTypeManager()->getStorage('taxonomy_term');
+
+    $total = (int) $storage->getQuery()
+      ->accessCheck(TRUE)
+      ->condition($field_name . '.target_id', $tid)
+      ->condition('tid', $tid, '<>')
+      ->count()
+      ->execute();
+
+    if ($total === 0) {
+      return null;
+    }
+
+    $host_ids = $storage->getQuery()
+      ->accessCheck(TRUE)
+      ->condition($field_name . '.target_id', $tid)
+      ->condition('tid', $tid, '<>')
+      ->sort('name')
+      ->range(0, $this->reverseLimit)
+      ->execute();
+
+    $items = [];
+    foreach ($storage->loadMultiple($host_ids) as $host) {
+      $field = $host->get($field_name);
+      $is_typed_relation = $field->getFieldDefinition()->getType() === 'typed_relation';
+      $rel_types = $field->getFieldDefinition()->getSetting('rel_types') ?? [];
+
+      $relations = [];
+      $labels = [];
+      foreach ($field as $field_item) {
+        if ((string) $field_item->target_id !== (string) $tid) {
+          continue;
+        }
+        if ($is_typed_relation && $field_item->rel_type) {
+          $relations[] = $field_item->rel_type;
+          $labels[] = $rel_types[$field_item->rel_type] ?? null;
+        }
+      }
+
+      $host_data = ['tid' => $host->id(), 'name' => $host->label(), 'vocabulary' => $host->bundle()];
+      if ($host->hasField('field_thumbnail') && !$host->get('field_thumbnail')->isEmpty()) {
+        $host_data['field_thumbnail'] = $this->parseThumbnailField($host->get('field_thumbnail'));
+      }
+
+      $items[] = [
+        'host'           => $host_data,
+        'relation'       => count($relations) === 1 ? $relations[0] : ($relations ?: null),
+        'relation_label' => count($labels) === 1 ? $labels[0] : ($labels ?: null),
+        'linked_forward' => in_array((string) $host->id(), $forward_tids, TRUE),
+      ];
+    }
+
+    return [
+      'total' => $total,
+      'count' => count($items),
+      'items' => $items,
+    ];
   }
 
   /**

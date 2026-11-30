@@ -1,5 +1,13 @@
 # Pika JSON — Release Notes
 
+## v1.3.0 (2026-11-30)
+
+**What's new**
+
+- **Reverse links for places, organizations and events.** Place, organization and event records (`/pika-json/taxonomy/{tid}`) now list the other records that point at them through "Related Place", "Related Organization" or "Related Event", for example every person whose address is a given county. Each list shows up to 50 entries plus a total count. Links from repository items are not included yet.
+
+---
+
 ## v1.2.0 (2026-10-13)
 
 **What's new**
