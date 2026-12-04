@@ -169,7 +169,12 @@ Unlike the person list, these keys are always wrapped, because a popular place c
 ```json
 "field_related_place_reverse": {
   "total": 800,
-  "count": 50,
+  "count": 95,
+  "by_vocabulary": {
+    "corporate_body": { "total": 40,  "count": 40 },
+    "event":          { "total": 5,   "count": 5 },
+    "person":         { "total": 755, "count": 50 }
+  },
   "items": [
     {
       "host": { "tid": "...", "name": "Aaron Delaney Fletcher", "vocabulary": "person", "field_thumbnail": { "...": "..." } },
@@ -181,8 +186,9 @@ Unlike the person list, these keys are always wrapped, because a popular place c
 }
 ```
 
-- `items` is always a list, even with one entry. It holds at most 50 hosts, sorted by name.
-- `total` is the full number of referring terms. If `total > count`, show something like "and 750 more".
+- `items` is always a list, even with one entry. It holds at most **50 hosts per host vocabulary**, grouped by vocabulary (alphabetical), each group sorted by name.
+- `total` / `count` are the overall number of referring terms and the number returned in `items`.
+- `by_vocabulary` gives `total` and `count` for each host vocabulary that has at least one reference. Use it to show per-type sections with their own "and N more", e.g. "People (50 of 755)", "Organizations (40)".
 - `host` is the term to link to. Use `host.vocabulary` to build the right Pika URL.
 - `relation` / `relation_label` describe **this term from the host's side**, like the person list. "Address" on a place means "this place is the host's address". If one host links here with more than one relation, both become arrays. If the host's field is untyped, they are `null`.
 - `linked_forward` is `true` when this term already links to the host through **any** of its own taxonomy reference fields (`field_related_place`, `field_related_organization`, `field_related_event`, and so on) or its related-person paragraph.
@@ -240,7 +246,7 @@ $related = array_values($related);
 
 ### The cap and `linked_forward`
 
-Only the first 50 hosts by name are returned, so the merge can only remove duplicates among them. A forward-linked host that sorts after the first 50 is simply not in `items`, so it can't show up twice. `total` still counts it, though, so "and N more" can be slightly high when two-way links exist.
+Only the first 50 hosts by name in each host vocabulary are returned, so the merge can only remove duplicates among them. A forward-linked host that sorts after its vocabulary's first 50 is simply not in `items`, so it can't show up twice. The totals still count it, though, so "and N more" can be slightly high when two-way links exist.
 
 ### Labels
 
@@ -251,7 +257,7 @@ Most place and organization relations read naturally from the host's side, so wo
 | tid | Term | Shows |
 |---|---|---|
 | 2006 | Camp Hale, Eagle County (place) | 3 hosts: person, event, organization |
-| 1006 | Routt County (place) | `total: 800`, `count: 50` |
+| 1006 | Routt County (place) | `total: 800`, `count: 95`; `by_vocabulary.person` is 755 / 50 |
 | 1902 / 2651 | Heiberger School / Vega School (places) | Two-way links, so `linked_forward: true` |
 | 18566 | Colorado Mountain College (organization) | Hosts from organizations, libraries, people |
 | 3675 | Rose Mall, Cinderella City (organization) | Two-way links with 3863 and 4639 |

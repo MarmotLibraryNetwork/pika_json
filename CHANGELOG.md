@@ -1,5 +1,17 @@
 # Pika JSON — Release Notes
 
+## v1.4.0 (2026-12-04)
+
+**What's new**
+
+- **Reverse links are now limited per type of record.** The place, organization and event reverse lists return up to 50 entries for *each* type of linking record (people, organizations, events, libraries, places) instead of 50 overall. A county linked from hundreds of people still shows its organizations and events. A new `by_vocabulary` section gives the total and returned count for each type, so Pika can show "50 of 755 people".
+
+**Please note — a change in behavior**
+
+- `count` can now be more than 50, and `items` is grouped by type (alphabetically), then sorted by name within each group.
+
+---
+
 ## v1.3.0 (2026-11-30)
 
 **What's new**

@@ -120,14 +120,19 @@ For `person`, `event`, `geo_location` and `corporate_body` terms (`$reverseVocab
 ```json
 "field_related_place_reverse": {
   "total": 800,
-  "count": 50,
+  "count": 95,
+  "by_vocabulary": {
+    "corporate_body": { "total": 40, "count": 40 },
+    "event":          { "total": 5,  "count": 5 },
+    "person":         { "total": 755, "count": 50 }
+  },
   "items": [
     { "host": { "tid": "...", "name": "...", "vocabulary": "person" }, "relation": "local:adr", "relation_label": "Address (adr)", "linked_forward": false }
   ]
 }
 ```
 
-- At most `$reverseLimit` (50) items, sorted by host name; `total` is the full count. The key is `null` when nothing references the term.
+- At most `$reverseLimit` (50) items **per host vocabulary**. `items` is grouped by vocabulary (alphabetical), each group sorted by host name. `total`/`count` are overall; `by_vocabulary` gives the same per host vocabulary (only vocabularies with at least one reference appear). The key is `null` when nothing references the term.
 - `relation` / `relation_label` describe this term from the host's side; they become arrays if the host references this term more than once with different relations.
 - `linked_forward` is `true` if this term already links to the host through any of its own taxonomy reference fields or its related-person paragraph (`collectForwardTids()`).
 - None of the three fields target `person`, so person terms currently get no `<field>_reverse` keys. Node hosts are not included.

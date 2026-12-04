@@ -53,7 +53,7 @@ class PikaJsonController extends ControllerBase implements ContainerInjectionInt
   /** @param array $reverseFields Term reference fields looked up in reverse */
   private $reverseFields = ['field_related_place', 'field_related_organization', 'field_related_event'];
 
-  /** @param int $reverseLimit Maximum reverse items returned per field */
+  /** @param int $reverseLimit Maximum reverse items returned per host vocabulary, per field */
   private $reverseLimit = 50;
 
   /**
@@ -602,9 +602,10 @@ class PikaJsonController extends ControllerBase implements ContainerInjectionInt
   /**
    * Finds other terms whose given field references this term.
    *
-   * Returns at most $reverseLimit hosts, sorted by name, wrapped with the
-   * total count so Pika can show "and N more". Each item contains the host
-   * term, the relation(s) the host gave this term, and a linked_forward flag.
+   * Returns at most $reverseLimit hosts per host vocabulary, each group sorted
+   * by name, with overall and per-vocabulary totals so Pika can show "and N
+   * more". Each item contains the host term, the relation(s) the host gave
+   * this term, and a linked_forward flag.
    *
    * The relation describes this term from the host's side (e.g. a person's
    * field_related_place with relation "Address" means this place is the
@@ -618,32 +619,49 @@ class PikaJsonController extends ControllerBase implements ContainerInjectionInt
    *   Tids this term already links to (see collectForwardTids()).
    *
    * @return array|null
-   *   ['total' => int, 'count' => int, 'items' => [...]], or null if nothing
-   *   references the term.
+   *   ['total' => int, 'count' => int, 'by_vocabulary' => [vid => ['total' =>
+   *   int, 'count' => int]], 'items' => [...]], or null if nothing references
+   *   the term.
    */
   private function findReverseFieldReferences(Term $term, string $field_name, array $forward_tids): array|null
   {
     $tid = $term->id();
     $storage = \Drupal::entityTypeManager()->getStorage('taxonomy_term');
+    $host_vocabularies = $this->fieldManager->getFieldMap()['taxonomy_term'][$field_name]['bundles'] ?? [];
+    sort($host_vocabularies);
 
-    $total = (int) $storage->getQuery()
-      ->accessCheck(TRUE)
-      ->condition($field_name . '.target_id', $tid)
-      ->condition('tid', $tid, '<>')
-      ->count()
-      ->execute();
+    $total = 0;
+    $by_vocabulary = [];
+    $host_ids = [];
+    foreach ($host_vocabularies as $vid) {
+      $vocab_total = (int) $storage->getQuery()
+        ->accessCheck(TRUE)
+        ->condition('vid', $vid)
+        ->condition($field_name . '.target_id', $tid)
+        ->condition('tid', $tid, '<>')
+        ->count()
+        ->execute();
+      if ($vocab_total === 0) {
+        continue;
+      }
+
+      $vocab_ids = $storage->getQuery()
+        ->accessCheck(TRUE)
+        ->condition('vid', $vid)
+        ->condition($field_name . '.target_id', $tid)
+        ->condition('tid', $tid, '<>')
+        ->sort('name')
+        ->range(0, $this->reverseLimit)
+        ->execute();
+
+      $total += $vocab_total;
+      $by_vocabulary[$vid] = ['total' => $vocab_total, 'count' => count($vocab_ids)];
+      $host_ids = array_merge($host_ids, array_values($vocab_ids));
+    }
 
     if ($total === 0) {
       return null;
     }
-
-    $host_ids = $storage->getQuery()
-      ->accessCheck(TRUE)
-      ->condition($field_name . '.target_id', $tid)
-      ->condition('tid', $tid, '<>')
-      ->sort('name')
-      ->range(0, $this->reverseLimit)
-      ->execute();
 
     $items = [];
     foreach ($storage->loadMultiple($host_ids) as $host) {
@@ -677,9 +695,10 @@ class PikaJsonController extends ControllerBase implements ContainerInjectionInt
     }
 
     return [
-      'total' => $total,
-      'count' => count($items),
-      'items' => $items,
+      'total'         => $total,
+      'count'         => count($items),
+      'by_vocabulary' => $by_vocabulary,
+      'items'         => $items,
     ];
   }
 
